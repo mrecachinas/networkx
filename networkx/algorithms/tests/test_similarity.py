@@ -893,14 +893,10 @@ class TestSimilarity:
     @pytest.fixture
     def set_panther_paths(self, monkeypatch):
         def set_paths(paths):
-            def generate_paths(G, sample_size, *, path_length, index_map, **kwargs):
+            def generate_paths(G, sample_size, *, path_length, **kwargs):
                 assert sample_size == len(paths)
-                for path_index, path in enumerate(paths):
+                for path in paths:
                     assert len(path) == path_length + 1
-                    for node in path:
-                        if node not in index_map:
-                            index_map[node] = set()
-                        index_map[node].add(path_index)
                     yield path
 
             monkeypatch.setattr(nx.similarity, "generate_random_paths", generate_paths)
@@ -913,11 +909,11 @@ class TestSimilarity:
     )
     def test_panther_sample_size(self, path_length, c, expected):
         G = nx.Graph([(0, 1), (0, 2), (0, 3), (1, 2), (2, 4)])
-        _, _, index_map, inv_sample_size, _ = nx.similarity._prepare_panther_paths(
+        _, paths, sample_size = nx.similarity._prepare_panther_paths(
             G, 0, path_length=path_length, c=c, seed=42
         )
-        assert inv_sample_size == 1 / expected
-        assert set().union(*index_map.values()) == set(range(expected))
+        assert sample_size == expected
+        assert len(list(paths)) == expected
 
     @pytest.mark.parametrize(
         "similarity", [nx.panther_similarity, nx.panther_vector_similarity]
@@ -1022,6 +1018,12 @@ class TestSimilarity:
     )
     def test_panther_similarity_no_results(self, G, k):
         assert nx.panther_similarity(G, source=0, k=k, seed=42) == {}
+
+    def test_panther_similarity_counts_distinct_nodes(self, set_panther_paths):
+        G = nx.path_graph(3)
+        set_panther_paths([[1, 0, 1], [0, 1, 0], [1, 2, 1]])
+        sim = nx.panther_similarity(G, 0, k=2, path_length=2, eps=1, seed=42)
+        assert sim == {1: 2 / 3, 2: 0.0}
 
     def test_panther_similarity_tied_scores(self, set_panther_paths, monkeypatch):
         G = nx.complete_graph(3)

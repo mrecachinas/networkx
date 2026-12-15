@@ -1553,11 +1553,9 @@ def _prepare_panther_paths(
     -------
     PantherPaths
         A tuple containing the prepared data:
-        - G: The graph (possibly with isolates removed)
         - inv_node_map: Dictionary mapping node names to indices
-        - index_map: Populated index map of paths
-        - inv_sample_size: Inverse of sample size (for fast calculation)
-        - eps: Error bound for similarity approximation
+        - paths: Iterator over sampled walks
+        - sample_size: Number of walks
     """
     import numpy as np
 
@@ -1579,7 +1577,7 @@ def _prepare_panther_paths(
             f"Panther similarity is not defined for the isolated source node {source}."
         )
 
-    if remove_isolates:
+    if remove_isolates and isolates:
         G = G.subgraph(node for node in G if node not in isolates).copy()
 
     # According to [1], they empirically determined
@@ -1589,12 +1587,10 @@ def _prepare_panther_paths(
 
     num_nodes = G.number_of_nodes()
 
-    # Check if k is provided and validate it against the number of nodes
-    if k is not None and not remove_isolates:  # For panther_vector_similarity
-        if num_nodes < k:
-            raise nx.NetworkXUnfeasible(
-                f"The number of requested nodes {k} is greater than the number of nodes {num_nodes}."
-            )
+    if k is not None and num_nodes < k:
+        raise nx.NetworkXUnfeasible(
+            f"The number of requested nodes {k} is greater than the number of nodes {num_nodes}."
+        )
 
     inv_node_map = {name: index for index, name in enumerate(G)}
 
@@ -1607,27 +1603,10 @@ def _prepare_panther_paths(
     sample_size = math.ceil(
         (c / eps**2) * (np.log2(t_choose_2) + 1 + np.log(1 / delta))
     )
-    index_map = {}
-
-    # Generate the random paths and populate the index_map
-    for _ in generate_random_paths(
-        G,
-        sample_size,
-        path_length=path_length,
-        index_map=index_map,
-        weight=weight,
-        seed=seed,
-    ):
-        # NOTE: index_map is modified in-place by `generate_random_paths`
-        pass
-
-    return (
-        G,  # The graph with isolated nodes removed
-        inv_node_map,
-        index_map,
-        1 / sample_size,
-        eps,
+    paths = generate_random_paths(
+        G, sample_size, path_length=path_length, weight=weight, seed=seed
     )
+    return inv_node_map, paths, sample_size
 
 
 @np_random_state("seed")
@@ -1715,8 +1694,7 @@ def panther_similarity(
     """
     import numpy as np
 
-    # Use helper method to prepare common data structures
-    G, inv_node_map, index_map, inv_sample_size, eps = _prepare_panther_paths(
+    inv_node_map, paths, sample_size = _prepare_panther_paths(
         G,
         source,
         path_length=path_length,
@@ -1728,27 +1706,15 @@ def panther_similarity(
         seed=seed,
     )
 
-    num_nodes = G.number_of_nodes()
-    node_list = list(G.nodes)
-
-    # Check number of nodes after any modifications by _prepare_panther_paths
-    if num_nodes < k:
-        raise nx.NetworkXUnfeasible(
-            f"The number of requested nodes {k} is greater than the number of nodes {num_nodes}."
-        )
-
+    num_nodes = len(inv_node_map)
+    node_list = list(inv_node_map)
     S = np.zeros(num_nodes)
-    source_paths = set(index_map[source]) if source in index_map else set()
-
-    # Calculate the path similarities
-    # between ``source`` (v) and ``node`` (v_j)
-    # using our inverted index mapping of
-    # vertices to paths
-    for node, paths in index_map.items():
-        # Only consider paths where both
-        # ``node`` and ``source`` are present
-        common_paths = source_paths.intersection(paths)
-        S[inv_node_map[node]] = len(common_paths) * inv_sample_size
+    # Each walk containing the source contributes once per distinct node.
+    for path in paths:
+        if source in path:
+            for node in set(path):
+                S[inv_node_map[node]] += 1
+    S *= 1 / sample_size
 
     # Exclude the source up front so it can never be selected
     S[inv_node_map[source]] = -np.inf
@@ -1896,7 +1862,7 @@ def panther_vector_similarity(
     import scipy as sp
 
     # Use helper method to prepare common data structures but keep isolates in the graph
-    G, inv_node_map, index_map, inv_sample_size, eps = _prepare_panther_paths(
+    inv_node_map, paths, sample_size = _prepare_panther_paths(
         G,
         source,
         path_length=path_length,
@@ -1917,9 +1883,15 @@ def panther_vector_similarity(
             f"The number of requested similarity scores {D} is greater than the number of nodes {num_nodes}."
         )
 
+    index_map_sets = {}
+    for i, path in enumerate(paths):
+        for node in path:
+            if node not in index_map_sets:
+                index_map_sets[node] = set()
+            index_map_sets[node].add(i)
+    inv_sample_size = 1 / sample_size
     similarities = np.zeros((num_nodes, num_nodes))
     theta = np.zeros((num_nodes, D))
-    index_map_sets = {node: set(paths) for node, paths in index_map.items()}
 
     # Calculate the path similarities for each node
     for vi_idx, vi in enumerate(G.nodes):
