@@ -24,3 +24,7 @@ class PantherBenchmarks:
 
     def time_panther_vector_similarity(self, graph):
         nx.panther_vector_similarity(self.G, 0, seed=42)
+
+    peakmem_generate_random_paths = time_generate_random_paths
+    peakmem_panther_similarity = time_panther_similarity
+    peakmem_panther_vector_similarity = time_panther_vector_similarity
