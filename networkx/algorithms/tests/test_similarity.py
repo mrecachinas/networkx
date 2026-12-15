@@ -1019,6 +1019,11 @@ class TestSimilarity:
     def test_panther_similarity_no_results(self, G, k):
         assert nx.panther_similarity(G, source=0, k=k, seed=42) == {}
 
+    def test_panther_similarity_mixed_node_labels(self):
+        G = nx.Graph([((1, 2), 3)])
+        sim = nx.panther_similarity(G, np.int64(3), k=1, seed=42)
+        assert sim == {(1, 2): 1.0}
+
     def test_panther_similarity_counts_distinct_nodes(self, set_panther_paths):
         G = nx.path_graph(3)
         set_panther_paths([[1, 0, 1], [0, 1, 0], [1, 2, 1]])
@@ -1083,6 +1088,14 @@ class TestSimilarity:
             seed=np.random.default_rng(42),
         )
         assert [path[1] for path in paths] == expected
+
+    def test_generate_random_paths_preserves_node_objects(self):
+        G = nx.Graph()
+        node = 0
+        G.add_node(node)
+        G.add_edge(1, np.int64(node))
+        path = next(nx.generate_random_paths(G, 1, path_length=1, source=1, seed=42))
+        assert path[1] is node
 
     def test_generate_random_paths_unweighted(self):
         index_map = {}

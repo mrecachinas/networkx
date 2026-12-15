@@ -1711,8 +1711,9 @@ def panther_similarity(
     S = np.zeros(num_nodes)
     # Each walk containing the source contributes once per distinct node.
     for path in paths:
-        if source in path:
-            for node in set(path):
+        members = set(path)
+        if source in members:
+            for node in members:
                 S[inv_node_map[node]] += 1
     S *= 1 / sample_size
 
@@ -2058,11 +2059,13 @@ def generate_random_paths(
 
     transitions = {}
     if path_length:
-        # Preserve the original transition matrix's node order for seeded walks.
-        node_index = {node: i for i, node in enumerate(G)}
+        # Use the original transition matrix's node objects and order. Adjacency
+        # keys can be equal to a graph node without being the same object.
+        nodes = list(G)
+        node_index = {node: i for i, node in enumerate(nodes)}
         multigraph = G.is_multigraph()
         for node, adj in G.adjacency():
-            neighbors = sorted(adj, key=node_index.__getitem__)
+            neighbors = [nodes[i] for i in sorted(node_index[v] for v in adj)]
             if multigraph:
                 weights = [
                     float(sum(d.get(weight, 1) for d in adj[v].values()))
