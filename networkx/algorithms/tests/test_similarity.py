@@ -1293,6 +1293,16 @@ class TestSimilarity:
         assert 0 not in sim
         assert list(sim.values()) == [1 / np.finfo(float).eps]
 
+    def test_panther_vector_similarity_sparse_walks(self):
+        # More than 255 shared walks, with unvisited nodes between the endpoints.
+        nodes = {i: i for i in range(1100)}
+        paths = [[0, 1099, 0]] * 300 + [[0, 1, 0]] * 100
+        theta = nx.similarity._panther_features(paths, nodes, len(paths), D=2)
+        np.testing.assert_array_equal(theta[0], [1, 0.75])
+        np.testing.assert_array_equal(theta[1], [0.25, 0.25])
+        np.testing.assert_array_equal(theta[2:1099], 0)
+        np.testing.assert_array_equal(theta[1099], [0.75, 0.75])
+
     def test_panther_vector_similarity_nan_source(self):
         source = float("nan")
         G = nx.Graph([(source, 1)])

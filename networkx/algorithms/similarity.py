@@ -17,7 +17,7 @@ import math
 import time
 from bisect import bisect_right
 from dataclasses import dataclass
-from itertools import product
+from itertools import pairwise, product
 
 import networkx as nx
 from networkx.utils import np_random_state
@@ -1729,6 +1729,40 @@ def panther_similarity(
     return dict(zip((node_list[i] for i in top_k), S[top_k].tolist()))
 
 
+def _panther_features(paths, node_index, sample_size, D):
+    """Build the top D path similarities for each node, including itself."""
+    import numpy as np
+    import scipy as sp
+
+    # Binary walk-by-node incidence: repeated visits count only once.
+    indices = []
+    indptr = [0]
+    for path in paths:
+        indices.extend(node_index[node] for node in set(path))
+        indptr.append(len(indices))
+    n = len(node_index)
+    walks = sp.sparse.csr_array(
+        (np.ones(len(indices), dtype=np.int64), indices, indptr),
+        shape=(sample_size, n),
+    )
+    del indices, indptr
+    by_node = walks.T.tocsr()
+
+    # A product entry counts walks shared by two nodes. Process rows in
+    # blocks because even sparse walks can produce a dense product.
+    theta = np.zeros((n, D))
+    block_size = 1024
+    for start in range(0, n, block_size):
+        counts = by_node[start : start + block_size] @ walks
+        for i, (lo, hi) in enumerate(pairwise(counts.indptr)):
+            row = counts.data[lo:hi]
+            if len(row) > D:
+                row = np.partition(row, -D)[-D:]
+            theta[start + i, : len(row)] = np.sort(row)[::-1]
+    theta *= 1 / sample_size
+    return theta
+
+
 @np_random_state("seed")
 @nx._dispatchable(edge_attrs="weight")
 def panther_vector_similarity(
@@ -1883,29 +1917,7 @@ def panther_vector_similarity(
             f"The number of requested similarity scores {D} is greater than the number of nodes {num_nodes}."
         )
 
-    index_map_sets = {}
-    for i, path in enumerate(paths):
-        for node in path:
-            if node not in index_map_sets:
-                index_map_sets[node] = set()
-            index_map_sets[node].add(i)
-    inv_sample_size = 1 / sample_size
-    similarities = np.zeros((num_nodes, num_nodes))
-    theta = np.zeros((num_nodes, D))
-
-    # Calculate the path similarities for each node
-    for vi_idx, vi in enumerate(G.nodes):
-        vi_paths = index_map_sets[vi] if vi in index_map_sets else set()
-
-        for node, node_paths in index_map_sets.items():
-            # Calculate similarity score
-            common_path_count = len(vi_paths.intersection(node_paths))
-            similarities[vi_idx, inv_node_map[node]] = (
-                common_path_count * inv_sample_size
-            )
-
-        # Build up the feature vector using the largest D similarity scores
-        theta[vi_idx] = np.sort(np.partition(similarities[vi_idx], -D)[-D:])[::-1]
+    theta = _panther_features(paths, inv_node_map, sample_size, D)
 
     # Insert the feature vectors into a k-d tree
     # for fast retrieval
