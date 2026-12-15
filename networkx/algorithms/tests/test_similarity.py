@@ -1057,6 +1057,31 @@ class TestSimilarity:
         # all of the generated paths.
         assert sorted(index_map[source]) == list(range(num_paths))
 
+    @pytest.mark.parametrize(
+        ("weight", "expected"),
+        [
+            ("cost", ["x", 1, "x", 1, "s", "x", "x", "x", "s", 1]),
+            (None, ["x", 1, "z", "x", "s", "z", "x", "x", "s", 1]),
+        ],
+    )
+    def test_generate_random_paths_parallel_edges(self, weight, expected):
+        G = nx.MultiDiGraph()
+        G.add_nodes_from(["s", 1, "x", "z"])
+        G.add_edge("s", "x", cost=2)
+        G.add_edge("s", 1, cost=1)
+        G.add_edge("s", 1, cost=3)
+        G.add_edge("s", "z", cost=0)
+        G.add_edge("s", "s", cost=1)
+        paths = nx.generate_random_paths(
+            G,
+            10,
+            path_length=1,
+            source="s",
+            weight=weight,
+            seed=np.random.default_rng(42),
+        )
+        assert [path[1] for path in paths] == expected
+
     def test_generate_random_paths_unweighted(self):
         index_map = {}
         num_paths = 10

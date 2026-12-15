@@ -15,6 +15,7 @@ alternative GED algorithms, in order to improve the choices available.
 
 import math
 import time
+from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import product
 
@@ -2066,75 +2067,57 @@ def generate_random_paths(
         seed.integers if isinstance(seed, np.random.Generator) else seed.randint
     )
 
-    # Calculate transition probabilities between
-    # every pair of vertices according to Eq. (3)
-    adj_mat = nx.to_numpy_array(G, weight=weight)
+    if sample_size <= 0:
+        return
+    if source is not None and source not in G:
+        raise nx.NodeNotFound(f"Initial node {source} not in G")
 
-    # Handle isolated nodes by checking for zero row sums.
-    # Use np.errstate to suppress warnings for isolated nodes (0 row sum)
-    # whose rows will never be accessed during random walks.
-    row_sums = adj_mat.sum(axis=1).reshape(-1, 1)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        inv_row_sums = np.reciprocal(row_sums)
-        transition_probabilities = adj_mat * inv_row_sums
+    transitions = {}
+    if path_length:
+        # Preserve the original transition matrix's node order for seeded walks.
+        node_index = {node: i for i, node in enumerate(G)}
+        multigraph = G.is_multigraph()
+        for node, adj in G.adjacency():
+            neighbors = sorted(adj, key=node_index.__getitem__)
+            if multigraph:
+                weights = [
+                    float(sum(d.get(weight, 1) for d in adj[v].values()))
+                    for v in neighbors
+                ]
+            else:
+                weights = [float(adj[v].get(weight, 1)) for v in neighbors]
 
-    node_map = list(G)
-    num_nodes = G.number_of_nodes()
+            total = sum(weights)
+            if total > 0:
+                # Defer invalid probability errors until the walk visits this node.
+                cdf = None
+                if math.isfinite(total) and min(weights) >= 0:
+                    cdf = nx.utils.cumulative_distribution(weights)[1:]
+                transitions[node] = neighbors, cdf
 
-    # Zero-step walks can start at any node, including isolates.
-    if path_length == 0:
-        starting_indices = np.arange(num_nodes)
-    else:
-        starting_indices = np.flatnonzero(row_sums.ravel() > 0)
+    starts = list(transitions) if path_length else list(G)
+    if source is None and not starts:
+        raise nx.NetworkXUnfeasible(
+            "Cannot generate random paths: no eligible starting nodes."
+        )
 
     for path_index in range(sample_size):
-        if source is None:
-            # Sample current vertex v = v_i uniformly at random
-            # from eligible starting nodes.
-            if len(starting_indices) == 0:
-                raise nx.NetworkXUnfeasible(
-                    "Cannot generate random paths: no eligible starting nodes."
-                )
-            node_index = seed.choice(starting_indices)
-            node = node_map[node_index]
-        else:
-            if source not in node_map:
-                raise nx.NodeNotFound(f"Initial node {source} not in G")
-
-            node = source
-            node_index = node_map.index(node)
-
-        # Add v into p_r and add p_r into the path set
-        # of v, i.e., P_v
+        node = starts[randint_fn(len(starts))] if source is None else source
         path = [node]
-
-        # Build the inverted index (P_v) of vertices to paths
-        if index_map is not None:
-            if node in index_map:
-                index_map[node].add(path_index)
-            else:
-                index_map[node] = {path_index}
-
-        starting_index = node_index
         for _ in range(path_length):
-            # Randomly sample a neighbor (v_j) according
-            # to transition probabilities from ``node`` (v) to its neighbors
-            nbr_index = seed.choice(
-                num_nodes, p=transition_probabilities[starting_index]
-            )
+            if node not in transitions:
+                raise ValueError(
+                    f"Transition probabilities contain NaN at node {node!r}"
+                )
+            neighbors, cdf = transitions[node]
+            if cdf is None:
+                raise ValueError("probabilities must be finite and non-negative")
+            node = neighbors[bisect_right(cdf, seed.random())]
+            path.append(node)
 
-            # Set current vertex (v = v_j)
-            starting_index = nbr_index
-
-            # Add v into p_r
-            nbr_node = node_map[nbr_index]
-            path.append(nbr_node)
-
-            # Add p_r into P_v
-            if index_map is not None:
-                if nbr_node in index_map:
-                    index_map[nbr_node].add(path_index)
-                else:
-                    index_map[nbr_node] = {path_index}
-
+        if index_map is not None:
+            for node in path:
+                if node not in index_map:
+                    index_map[node] = set()
+                index_map[node].add(path_index)
         yield path
