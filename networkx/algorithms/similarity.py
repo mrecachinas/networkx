@@ -1577,22 +1577,23 @@ def _prepare_panther_paths(
             f"Panther similarity is not defined for the isolated source node {source}."
         )
 
-    if remove_isolates and isolates:
-        G = G.subgraph(node for node in G if node not in isolates).copy()
+    # Walks never visit isolates, so there is no need to build a subgraph. Its
+    # node order could follow a set, making seeded results vary between runs.
+    nodes = [n for n in G if n not in isolates] if remove_isolates else list(G)
 
     # According to [1], they empirically determined
     # a good value for ``eps`` to be sqrt( 1 / |E| )
     if eps is None:
         eps = np.sqrt(1.0 / G.number_of_edges())
 
-    num_nodes = G.number_of_nodes()
+    num_nodes = len(nodes)
 
     if k is not None and num_nodes < k:
         raise nx.NetworkXUnfeasible(
             f"The number of requested nodes {k} is greater than the number of nodes {num_nodes}."
         )
 
-    inv_node_map = {name: index for index, name in enumerate(G)}
+    inv_node_map = {name: index for index, name in enumerate(nodes)}
 
     # Calculate the sample size ``R`` for how many paths
     # to randomly generate.

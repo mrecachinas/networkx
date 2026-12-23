@@ -985,6 +985,14 @@ class TestSimilarity:
         ):
             nx.panther_similarity(G, source=1)
 
+    def test_panther_similarity_unaffected_by_isolates(self):
+        # A subgraph that keeps less than half the nodes can list them in set
+        # order, so use a graph whose node order differs from its set order.
+        G = nx.Graph([(3, 2), (2, 1), (1, 3), (1, 0)])
+        expected = nx.panther_similarity(G, 3, k=3, seed=42)
+        G.add_nodes_from(range(10, 20))
+        assert nx.panther_similarity(G, 3, k=3, seed=42) == expected
+
     @pytest.mark.parametrize(
         ("similarity", "kwargs"),
         [

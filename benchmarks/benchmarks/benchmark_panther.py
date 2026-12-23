@@ -4,7 +4,7 @@ import networkx as nx
 
 
 class PantherBenchmarks:
-    params = ("BA(500)", "BA(2000)", "complete(75)")
+    params = ("BA(500)", "BA(2000)", "BA(2000)+isolate", "complete(75)")
     param_names = ("graph",)
 
     def setup(self, graph):
@@ -13,6 +13,8 @@ class PantherBenchmarks:
         else:
             n = 500 if graph == "BA(500)" else 2000
             self.G = nx.barabasi_albert_graph(n, 2, seed=42)
+            if graph == "BA(2000)+isolate":
+                self.G.add_node("isolate")
         self.sample_size = 3 * self.G.number_of_edges()
 
     def time_generate_random_paths(self, graph):
