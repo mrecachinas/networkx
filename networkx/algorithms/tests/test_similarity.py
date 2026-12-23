@@ -939,6 +939,14 @@ class TestSimilarity:
         with pytest.raises(nx.NetworkXError, match=message):
             similarity(G, 0, **{"k": 1, "seed": 42, **kwargs})
 
+    def test_panther_similarity_exact(self):
+        # Exact values: enumerate all 24 two-step walks and add up the
+        # probabilities of those that visit both nodes.
+        G = nx.Graph([(0, 1), (0, 2), (0, 3), (1, 2), (2, 4)])
+        expected = {1: 31 / 90, 2: 2 / 5, 3: 29 / 90, 4: 4 / 45}
+        sim = nx.panther_similarity(G, 0, k=4, path_length=2, eps=0.01, seed=42)
+        assert sim == pytest.approx(expected, abs=0.01)
+
     def test_panther_similarity_unweighted(self):
         G = nx.Graph()
         G.add_edge(0, 1)

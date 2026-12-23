@@ -1647,9 +1647,9 @@ def panther_similarity(
         accuracy at the cost of more computation. Defaults to 0.5 as recommended
         in [1]_.
     delta : float (default = 0.1)
-        The probability that the similarity $S$ is not an epsilon-approximation to (R, phi),
-        where $R$ is the number of random paths and $\phi$ is the probability
-        that an element sampled from a set $A \subseteq D$, where $D$ is the domain.
+        The probability that the error bound fails. With probability at least
+        ``1 - delta``, every estimated similarity is within `eps` of its true
+        value.
     eps : float or None (default = None)
         The error bound for similarity approximation. This controls the accuracy
         of the sampled paths in representing the true similarity. Smaller values
@@ -1672,11 +1672,19 @@ def panther_similarity(
 
     Raises
     ------
+    NetworkXError
+        If `k`, `path_length`, `c`, `delta`, or `eps` is out of range.
+
     NetworkXUnfeasible
-        If `source` is an isolated node.
+        If `source` is an isolated node, if `k` is greater than the number of
+        non-isolated nodes, or if no node can start a walk.
 
     NodeNotFound
         If `source` is not in `G`.
+
+    ValueError
+        If a walk reaches a node that has no outgoing edges or has invalid
+        edge weights.
 
     Notes
     -----
@@ -1790,17 +1798,15 @@ def panther_vector_similarity(
 
     While basic Panther similarity measures how often two nodes appear on the same paths,
     Panther vector similarity (Panther++) creates a ``D``-dimensional feature vector for each
-    node using its top similarity scores with other nodes, then computes similarity based
-    on the Euclidean distance between these feature vectors. This approach better captures
-    structural similarity and addresses the bias towards close neighbors present in
-    the original Panther algorithm.
+    node from its top similarity scores, including its similarity to itself, then computes
+    similarity based on the Euclidean distance between these feature vectors. This approach
+    better captures structural similarity and addresses the bias towards close neighbors
+    present in the original Panther algorithm.
 
     This approach is preferred when:
 
     1. You need better structural similarity than basic path co-occurrence
     2. You want to overcome the close-neighbor bias of standard Panther
-    3. You're working with large graphs where k-d tree indexing would be beneficial
-    4. Graph edit distance-like similarity is more appropriate than path co-occurrence
 
     Parameters
     ----------
@@ -1821,9 +1827,12 @@ def panther_vector_similarity(
         A universal constant that controls the number of random paths to generate.
         Higher values increase the number of sample paths and potentially improve
         accuracy at the cost of more computation. Defaults to 0.5 as recommended
-        in [1]_.
+        in [1]_. At the default, the returned nodes can differ considerably
+        between seeds; increase `c` for more stable results.
     delta : float
-        The probability that ``S`` is not an epsilon-approximation to (R, phi)
+        The probability that the error bound fails. With probability at least
+        ``1 - delta``, every path similarity in the feature vectors is within
+        `eps` of its true value. This does not bound the returned scores.
     eps : float
         The error bound for similarity approximation. This controls the accuracy
         of the sampled paths in representing the true similarity. Smaller values
@@ -1847,6 +1856,22 @@ def panther_vector_similarity(
         Identical feature vectors receive the finite maximum
         ``1 / numpy.finfo(float).eps`` (approximately ``4.5e15``), not infinity.
         The source node is not included in the dict.
+
+    Raises
+    ------
+    NetworkXError
+        If `D`, `k`, `path_length`, `c`, `delta`, or `eps` is out of range.
+
+    NetworkXUnfeasible
+        If `source` is an isolated node, if `D` or `k` is greater than the
+        number of nodes, or if no node can start a walk.
+
+    NodeNotFound
+        If `source` is not in `G`.
+
+    ValueError
+        If a walk reaches a node that has no outgoing edges or has invalid
+        edge weights.
 
     Examples
     --------
