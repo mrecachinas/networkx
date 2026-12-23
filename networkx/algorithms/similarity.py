@@ -2058,45 +2058,57 @@ def generate_random_paths(
     if source is not None and source not in G:
         raise nx.NodeNotFound(f"Initial node {source} not in G")
 
+    # Use the original transition matrix's node objects and order. Adjacency
+    # keys can be equal to a graph node without being the same object.
+    nodes = list(G)
+    node_index = {node: i for i, node in enumerate(nodes)}
+    multigraph = G.is_multigraph()
+
+    def transition(node):
+        """Return (neighbors, cumulative probabilities), or None at a dead end."""
+        adj = G._adj[node]
+        neighbors = [nodes[i] for i in sorted(node_index[v] for v in adj)]
+        if multigraph:
+            weights = [
+                float(sum(d.get(weight, 1) for d in adj[v].values())) for v in neighbors
+            ]
+        else:
+            weights = [float(adj[v].get(weight, 1)) for v in neighbors]
+
+        total = sum(weights)
+        if not total > 0:
+            return None
+        # Defer invalid probability errors until the walk visits this node.
+        cdf = None
+        if math.isfinite(total) and min(weights) >= 0:
+            cdf = nx.utils.cumulative_distribution(weights)[1:]
+        return neighbors, cdf
+
     transitions = {}
-    if path_length:
-        # Use the original transition matrix's node objects and order. Adjacency
-        # keys can be equal to a graph node without being the same object.
-        nodes = list(G)
-        node_index = {node: i for i, node in enumerate(nodes)}
-        multigraph = G.is_multigraph()
-        for node, adj in G.adjacency():
-            neighbors = [nodes[i] for i in sorted(node_index[v] for v in adj)]
-            if multigraph:
-                weights = [
-                    float(sum(d.get(weight, 1) for d in adj[v].values()))
-                    for v in neighbors
-                ]
-            else:
-                weights = [float(adj[v].get(weight, 1)) for v in neighbors]
-
-            total = sum(weights)
-            if total > 0:
-                # Defer invalid probability errors until the walk visits this node.
-                cdf = None
-                if math.isfinite(total) and min(weights) >= 0:
-                    cdf = nx.utils.cumulative_distribution(weights)[1:]
-                transitions[node] = neighbors, cdf
-
-    starts = list(transitions) if path_length else list(G)
-    if source is None and not starts:
-        raise nx.NetworkXUnfeasible(
-            "Cannot generate random paths: no eligible starting nodes."
-        )
+    if source is None:
+        starts = nodes
+        if path_length:
+            # Finding the eligible starting nodes takes every node's weights.
+            # With a `source`, rows are added as walks visit nodes instead.
+            rows = ((node, transition(node)) for node in nodes)
+            transitions = {node: row for node, row in rows if row is not None}
+            starts = list(transitions)
+        if not starts:
+            raise nx.NetworkXUnfeasible(
+                "Cannot generate random paths: no eligible starting nodes."
+            )
 
     for path_index in range(sample_size):
         node = starts[randint_fn(len(starts))] if source is None else source
         path = [node]
         for _ in range(path_length):
             if node not in transitions:
-                raise ValueError(
-                    f"Transition probabilities contain NaN at node {node!r}"
-                )
+                row = transition(node)
+                if row is None:
+                    raise ValueError(
+                        f"Transition probabilities contain NaN at node {node!r}"
+                    )
+                transitions[node] = row
             neighbors, cdf = transitions[node]
             if cdf is None:
                 raise ValueError("probabilities must be finite and non-negative")

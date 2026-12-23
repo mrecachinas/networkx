@@ -1072,6 +1072,14 @@ class TestSimilarity:
         # all of the generated paths.
         assert sorted(index_map[source]) == list(range(num_paths))
 
+    def test_generate_random_paths_with_start_skips_unvisited_nodes(self):
+        # Reading the unreachable edge's weight would raise a ValueError.
+        G = nx.path_graph(3)
+        G.add_edge("x", "y", weight="not a number")
+        paths = list(nx.generate_random_paths(G, 5, source=0, seed=42))
+        assert len(paths) == 5
+        assert set().union(*paths) <= {0, 1, 2}
+
     @pytest.mark.parametrize(
         ("weight", "expected"),
         [

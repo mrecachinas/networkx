@@ -21,6 +21,10 @@ class PantherBenchmarks:
         for _ in nx.generate_random_paths(self.G, self.sample_size, seed=42):
             pass
 
+    def time_generate_random_paths_with_source(self, graph):
+        for _ in nx.generate_random_paths(self.G, 10, source=0, seed=42):
+            pass
+
     def time_panther_similarity(self, graph):
         nx.panther_similarity(self.G, 0, seed=42)
 
