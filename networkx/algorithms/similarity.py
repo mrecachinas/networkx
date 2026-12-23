@@ -1567,6 +1567,8 @@ def _prepare_panther_paths(
         raise nx.NetworkXError("eps must be positive")
     if c <= 0:
         raise nx.NetworkXError("c must be positive")
+    if k is not None and k < 0:
+        raise nx.NetworkXError("k must be >= 0")
     if source not in G:
         raise nx.NodeNotFound(f"Source node {source} not in G")
 
@@ -1913,6 +1915,8 @@ def panther_vector_similarity(
     num_nodes = G.number_of_nodes()
     node_list = list(G.nodes)
 
+    if D < 1:
+        raise nx.NetworkXError("D must be >= 1")
     # Ensure D doesn't exceed the number of nodes
     if num_nodes < D:
         raise nx.NetworkXUnfeasible(

@@ -931,12 +931,13 @@ class TestSimilarity:
             ({"eps": -1}, "eps must be positive"),
             ({"c": 0}, "c must be positive"),
             ({"c": -1}, "c must be positive"),
+            ({"k": -1}, "k must be >= 0"),
         ],
     )
     def test_panther_invalid_parameters(self, similarity, kwargs, message):
         G = nx.path_graph(10)
         with pytest.raises(nx.NetworkXError, match=message):
-            similarity(G, 0, k=1, seed=42, **kwargs)
+            similarity(G, 0, **{"k": 1, "seed": 42, **kwargs})
 
     def test_panther_similarity_unweighted(self):
         G = nx.Graph()
@@ -1361,6 +1362,12 @@ class TestSimilarity:
 
         with pytest.raises(nx.NetworkXUnfeasible):
             nx.panther_vector_similarity(G, 0, D=5, k=3)
+
+    @pytest.mark.parametrize("D", [0, -1])
+    def test_panther_vector_similarity_nonpositive_D(self, D):
+        G = nx.star_graph(3)
+        with pytest.raises(nx.NetworkXError, match="D must be >= 1"):
+            nx.panther_vector_similarity(G, 0, D=D, k=3)
 
     def test_panther_vector_similarity_too_large_k(self):
         """Test raises when k > number of nodes."""
